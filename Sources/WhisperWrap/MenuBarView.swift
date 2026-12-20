@@ -5,7 +5,9 @@ struct MenuBarView: View {
     @EnvironmentObject var contentViewModel: ContentViewModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    
+    @State private var axKeyboardOn = AccessibilityKeyboard.isOn
+    @State private var showAXKeyboardAccessAlert = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -50,6 +52,30 @@ struct MenuBarView: View {
                 .disabled(viewModel.lastRawTranscription.isEmpty || viewModel.isRefining || viewModel.isRecording)
             }
             .padding(12)
+
+            Divider().overlay(Theme.hairline)
+
+            Toggle(isOn: Binding(
+                get: { axKeyboardOn },
+                set: { _ in toggleAccessibilityKeyboard() }
+            )) {
+                Label("Accessibility Keyboard", systemImage: "keyboard")
+                    .foregroundStyle(Theme.text)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .onAppear { axKeyboardOn = AccessibilityKeyboard.isOn }
+            .alert("Full Disk Access needed", isPresented: $showAXKeyboardAccessAlert) {
+                Button("Open Settings") {
+                    AccessibilityKeyboard.openFullDiskAccessSettings()
+                    MenuBarManager.shared.closePopover()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("macOS only lets apps with Full Disk Access turn the Accessibility Keyboard on or off. Turn on WhisperWrap in System Settings > Privacy & Security > Full Disk Access, then try again.")
+            }
 
             Divider().overlay(Theme.hairline)
 
@@ -131,6 +157,13 @@ struct MenuBarView: View {
             viewModel.cancelTranscription()
         } else {
             viewModel.startRecording()
+        }
+    }
+
+    private func toggleAccessibilityKeyboard() {
+        switch AccessibilityKeyboard.toggle() {
+        case .changed(let isOn): axKeyboardOn = isOn
+        case .needsFullDiskAccess: showAXKeyboardAccessAlert = true
         }
     }
 
