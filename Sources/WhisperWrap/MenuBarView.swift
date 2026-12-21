@@ -6,7 +6,9 @@ struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var axKeyboardOn = AccessibilityKeyboard.isOn
+    @State private var axKeyboardBusy = false
     @State private var showAXKeyboardAccessAlert = false
+    @State private var showAXKeyboardFailedAlert = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -57,7 +59,7 @@ struct MenuBarView: View {
 
             Toggle(isOn: Binding(
                 get: { axKeyboardOn },
-                set: { _ in toggleAccessibilityKeyboard() }
+                set: { setAccessibilityKeyboard($0) }
             )) {
                 Label("Accessibility Keyboard", systemImage: "keyboard")
                     .foregroundStyle(Theme.text)
@@ -66,7 +68,15 @@ struct MenuBarView: View {
             .controlSize(.small)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
+            .disabled(axKeyboardBusy)
             .onAppear { axKeyboardOn = AccessibilityKeyboard.isOn }
+            // Follow changes made elsewhere: the keyboard's own close button, System Settings, ⌥⌘F5.
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    if !axKeyboardBusy { axKeyboardOn = AccessibilityKeyboard.isOn }
+                }
+            }
             .alert("Full Disk Access needed", isPresented: $showAXKeyboardAccessAlert) {
                 Button("Open Settings") {
                     AccessibilityKeyboard.openFullDiskAccessSettings()
@@ -74,7 +84,12 @@ struct MenuBarView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("macOS only lets apps with Full Disk Access turn the Accessibility Keyboard on or off. Turn on WhisperWrap in System Settings > Privacy & Security > Full Disk Access, then try again.")
+                Text("macOS only lets apps with Full Disk Access turn the Accessibility Keyboard on or off. Turn on WhisperWrap in System Settings > Privacy & Security > Full Disk Access, reopen WhisperWrap and try again.")
+            }
+            .alert("The Accessibility Keyboard didn't respond", isPresented: $showAXKeyboardFailedAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("You can turn it on or off in System Settings > Accessibility > Keyboard.")
             }
 
             Divider().overlay(Theme.hairline)
@@ -160,10 +175,17 @@ struct MenuBarView: View {
         }
     }
 
-    private func toggleAccessibilityKeyboard() {
-        switch AccessibilityKeyboard.toggle() {
-        case .changed(let isOn): axKeyboardOn = isOn
-        case .needsFullDiskAccess: showAXKeyboardAccessAlert = true
+    private func setAccessibilityKeyboard(_ on: Bool) {
+        axKeyboardBusy = true
+        axKeyboardOn = on
+        Task {
+            switch await AccessibilityKeyboard.set(on) {
+            case .changed: break
+            case .needsFullDiskAccess: showAXKeyboardAccessAlert = true
+            case .failed: showAXKeyboardFailedAlert = true
+            }
+            axKeyboardOn = AccessibilityKeyboard.isOn
+            axKeyboardBusy = false
         }
     }
 
